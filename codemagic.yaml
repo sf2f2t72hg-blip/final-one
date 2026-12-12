@@ -1,0 +1,68 @@
+workflows:
+  appetize-simulator-build:
+    name: Build iOS Simulator Bundle for Appetize
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Prepare Project Structure & project.yml
+        script: |
+          # Locate the Sources directory whether at root or inside AlmonairyFieldSales_iOS/
+          SOURCES_DIR=$(find . -maxdepth 3 -name "Sources" -type d | head -n 1)
+          if [ -z "$SOURCES_DIR" ]; then
+            echo "ERROR: Could not find Sources directory in repository!"
+            exit 1
+          fi
+          echo "Using Sources directory at: $SOURCES_DIR"
+
+          # Generate project.yml dynamically (overwriting any old version)
+          cat <<EOF > project.yml
+          name: AlmonairyFieldSales
+          options:
+            bundleIdPrefix: eg.com.almonairy
+            deploymentTarget:
+              iOS: "17.0"
+          targets:
+            AlmonairyFieldSales:
+              type: application
+              platform: iOS
+              sources:
+                - path: $SOURCES_DIR
+              settings:
+                base:
+                  PRODUCT_BUNDLE_IDENTIFIER: eg.com.almonairy.fieldsales
+                  INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+                  INFOPLIST_KEY_UILaunchScreen_Generation: YES
+                  INFOPLIST_KEY_NSLocationWhenInUseUsageDescription: "Required for customer visit GPS check-in."
+                  INFOPLIST_KEY_NSCameraUsageDescription: "Required for barcode scanning and proof of delivery."
+                  SWIFT_VERSION: "5.0"
+          EOF
+
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build Simulator .app Bundle
+        script: |
+          xcodebuild build \
+            -project AlmonairyFieldSales.xcodeproj \
+            -scheme AlmonairyFieldSales \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Release \
+            -derivedDataPath "$CM_BUILD_DIR/build" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Locate and Zip .app for Appetize.io
+        script: |
+          APP_PATH=$(find "$CM_BUILD_DIR/build" -name "AlmonairyFieldSales.app" -type d | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: AlmonairyFieldSales.app not found!"
+            exit 1
+          fi
+          echo "Found app at: $APP_PATH"
+          cd "$(dirname "$APP_PATH")"
+          zip -r "$CM_BUILD_DIR/AlmonairyFieldSales.app.zip" "$(basename "$APP_PATH")"
+
+    artifacts:
+      - AlmonairyFieldSales.app.zip
